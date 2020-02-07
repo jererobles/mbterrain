@@ -2,7 +2,7 @@
 import React, {PureComponent} from 'react';
 import {render} from 'react-dom';
 import DeckGL from '@deck.gl/react';
-import {WebMercatorViewport, COORDINATE_SYSTEM} from '@deck.gl/core';
+import {WebMercatorViewport, COORDINATE_SYSTEM, DirectionalLight, LightingEffect} from '@deck.gl/core';
 import {load} from '@loaders.gl/core';
 import {TileLayer} from '@deck.gl/geo-layers';
 
@@ -37,18 +37,18 @@ const getTerrainData = ({x, y, z}) => {
 };
 
 const getSurfaceImage = ({x, y, z}) => {
-  return `${SATELLITE}/${z}/${x}/${y}@2x.png?access_token=${MAPBOX_TOKEN}`;
+  return `https://stamen-tiles.a.ssl.fastly.net/watercolor/${z}/${x}/${y}.jpg`;
 };
 
 const TYPE_GRADE = 'Ground Elevation';
 const PROP_HEIGHT = 'Height';
 const PROP_ELEVATION = 'Elevation';
 
-const terrainLayer = {
+const terrainLayer = new TileLayer({
   id: 'loader',
   minZoom: 0,
   maxZoom: 23,
-  maxCacheSize: 100,
+  maxCacheSize: 1000,
   getTileData: getTerrainData,
   renderSubLayers: props => {
     const {bbox, z} = props.tile;
@@ -72,17 +72,11 @@ const terrainLayer = {
       getElevation: (r, g, b) => (r * 65536 + g * 256 + b) / 10 - 10000
     });
   }
-};
+});
 
 export default class App extends PureComponent {  
   _onMapLoad(map) {
     window.map = map.target;
-    map.target.addLayer(
-      new MapboxLayer({
-        ...terrainLayer,
-        type: TileLayer
-      })
-    );
     map.target.addLayer(
       {
         'id': '3d-buildings',
@@ -125,6 +119,12 @@ export default class App extends PureComponent {
         }
       }
     );
+    // map.target.addLayer(
+    //   new MapboxLayer({
+    //     ...terrainLayer,
+    //     type: TileLayer
+    //   })
+    // );
   }
 
   render() {
@@ -134,6 +134,14 @@ export default class App extends PureComponent {
         initialViewState={INITIAL_VIEW_STATE}
         controller={true}
         // layers={[terrainLayer]}
+        effects={[
+          new LightingEffect({directionalLight: new DirectionalLight({
+            color: [128, 128, 0],
+            intensity: 2.0,
+            direction: [0, -100, -100],
+            _shadow: true
+          })})
+        ]}
       >
         <StaticMap
             // width="100%"

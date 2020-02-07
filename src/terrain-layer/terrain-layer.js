@@ -9,11 +9,11 @@ const defaultProps = {
   // Image to use as texture
   surfaceImage: {type: 'object', value: null, async: true},
   // Martini error tolerance in meters, smaller number -> more detailed mesh
-  meshMaxError: {type: 'number', value: 0.0},
+  meshMaxError: {type: 'number', value: 1.5},
   // Bounding box of the terrain image, [minX, minY, maxX, maxY] in world coordinates
   bounds: {type: 'object', value: [0, 0, 1, 1]},
   // Color to use if surfaceImage is unavailable
-  color: {type: 'color', value: [255, 255, 255, 200]},
+  color: {type: 'color', value: [255, 255, 255, 160]},
   // Function to decode height data, from (r, g, b) to height in meters
   getElevation: {type: 'accessor', value: (r, g, b) => r}
 };
