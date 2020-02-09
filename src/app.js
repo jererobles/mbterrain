@@ -2,9 +2,12 @@
 import React, {PureComponent} from 'react';
 import {render} from 'react-dom';
 import DeckGL from '@deck.gl/react';
-import {WebMercatorViewport, COORDINATE_SYSTEM, DirectionalLight, LightingEffect} from '@deck.gl/core';
+import {WebMercatorViewport, COORDINATE_SYSTEM, AmbientLight, LightingEffect, _SunLight as SunLight} from '@deck.gl/core';
 import {load} from '@loaders.gl/core';
 import {TileLayer} from '@deck.gl/geo-layers';
+import {VectorTile} from '@mapbox/vector-tile';
+import Protobuf from 'pbf';
+import {GeoJsonLayer} from '@deck.gl/layers';
 
 import { MapboxLayer } from '@deck.gl/mapbox';
 import ReactMapGl, { StaticMap } from 'react-map-gl';
@@ -29,14 +32,15 @@ const INITIAL_VIEW_STATE = {
 const TERRAIN_RGB = 'https://api.mapbox.com/v4/mapbox.terrain-rgb';
 const SATELLITE = 'https://api.mapbox.com/v4/mapbox.satellite';
 
-const getTerrainData = ({x, y, z}) => {
+const getTerrainData = async ({x, y, z}) => {
   const terrainTile = `${TERRAIN_RGB}/${z}/${x}/${y}.pngraw?access_token=${MAPBOX_TOKEN}`;
   // Some tiles over the ocean may not exist
   // eslint-disable-next-line handle-callback-err
-  return load(terrainTile).catch(err => null);
+  return await load(terrainTile);
 };
 
 const getSurfaceImage = ({x, y, z}) => {
+  return `${SATELLITE}/${z}/${x}/${y}@2x.png?access_token=${MAPBOX_TOKEN}`;
   return `https://stamen-tiles.a.ssl.fastly.net/watercolor/${z}/${x}/${y}.jpg`;
 };
 
@@ -46,9 +50,9 @@ const PROP_ELEVATION = 'Elevation';
 
 const terrainLayer = new TileLayer({
   id: 'loader',
-  minZoom: 0,
-  maxZoom: 23,
-  maxCacheSize: 1000,
+  // minZoom: 0,
+  // maxZoom: 23,
+  // maxCacheSize: 1000,
   getTileData: getTerrainData,
   renderSubLayers: props => {
     const {bbox, z} = props.tile;
@@ -65,96 +69,89 @@ const terrainLayer = new TileLayer({
       id: props.id,
       coordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
       bounds: [bottomLeft[0], bottomLeft[1], topRight[0], topRight[1]],
-      // surfaceImage: getSurfaceImage(props.tile),
+      surfaceImage: getSurfaceImage(props.tile),
       terrainImage: props.data,
-      // https://docs.mapbox.com/help/troubleshooting/access-elevation-data/#mapbox-terrain-rgb
-      // Note - the elevation rendered by this example is greatly exagerated!
       getElevation: (r, g, b) => (r * 65536 + g * 256 + b) / 10 - 10000
     });
   }
 });
 
-export default class App extends PureComponent {  
-  _onMapLoad(map) {
-    window.map = map.target;
-    map.target.addLayer(
-      {
-        'id': '3d-buildings',
-        'source': 'boston-buildings',
-        'source-layer': 'buildings',
-        'type': 'fill-extrusion',
-        'minzoom': 12,
-        'paint': {
-          'fill-extrusion-color': [
-            'case',
-            ['boolean', ['feature-state', 'hover'], false],
-            'rgb(255, 100, 100)',
-            false
-              ? [
-                  'case',
-                  ['==', ['get', 'Rendering_Type'], TYPE_GRADE],
-                  'rgb(212, 197, 165)',
-                  'rgb(255, 255, 255)'
-                ]
-              : 'rgb(240, 240, 240)'
-          ],
-          'fill-extrusion-height': [
-            'case',
-            ['boolean', ['feature-state', 'hidden'], false],
-            -1,
-            [
-              'case',
-              ['==', ['get', 'Rendering_Type'], TYPE_GRADE],
-              false ? ['get', PROP_ELEVATION] : 0,
-              ['+', ['get', PROP_HEIGHT], 0]
-            ]
-          ],
-          'fill-extrusion-base': [
-            'case',
-            ['==', ['get', 'Rendering_Type'], TYPE_GRADE],
-            0,
-            ['+', ['get', PROP_ELEVATION], 0]
-          ],
-          'fill-extrusion-opacity': 1
+const buildingsLayer = new TileLayer({
+  stroked: false,
+  minZoom: 0,
+  maxZoom: 15,
+  getTileData: async ({x, y, z}) => {
+    const mapSource = `http://local.cleverbuild.biz:8085/data/buildings/${z}/${x}/${y}.pbf`;
+    const response = await fetch(mapSource);
+    const buffer = await response.arrayBuffer();
+    const tile = new VectorTile(new Protobuf(buffer));
+    const features = [];
+    const addZToPolygon = (polygon, elevation) =>
+      polygon.map(ring => 
+        ring.map(point => 
+          point.concat(elevation)
+        )
+      );
+    for (const layerName in tile.layers) {
+      const vectorTileLayer = tile.layers[layerName];
+      for (let i = 0; i < vectorTileLayer.length; i++) {
+        const vectorTileFeature = vectorTileLayer.feature(i);
+        const feature = vectorTileFeature.toGeoJSON(x, y, z);
+        const e = feature.properties.Elevation;
+        if (feature.geometry.type === 'MultiPolygon') {
+          feature.geometry.coordinates.map(polygon => addZToPolygon(polygon, e));
+        } else {
+          feature.geometry.coordinates = addZToPolygon(feature.geometry.coordinates, e);
         }
+
+        feature.geometry.coordinates = feature.geometry.coordinates
+        features.push(feature);
       }
-    );
-    // map.target.addLayer(
-    //   new MapboxLayer({
-    //     ...terrainLayer,
-    //     type: TileLayer
-    //   })
-    // );
+    }
+    return features;
+  },
+  renderSubLayers: props => {
+    return new GeoJsonLayer({
+      id: Math.random() + 'geojson-layer',
+      data: props.data,
+      pickable: true,
+      stroked: true,
+      filled: true,
+      extruded: true,
+      material: true,
+      getFillColor: [255, 255, 255],
+      getElevation: f => f.properties.Height - f.properties.Elevation,
+    });
   }
+});
 
+export default class App extends PureComponent {  
   render() {
-
     return (
       <DeckGL
         initialViewState={INITIAL_VIEW_STATE}
         controller={true}
-        // layers={[terrainLayer]}
+        layers={[
+          terrainLayer,
+          buildingsLayer,
+        ]}
         effects={[
-          new LightingEffect({directionalLight: new DirectionalLight({
-            color: [128, 128, 0],
-            intensity: 2.0,
-            direction: [0, -100, -100],
-            _shadow: true
-          })})
+          new LightingEffect({
+            ambientLight: new AmbientLight({
+              color: [100, 100, 100],
+              intensity: 1
+            }),
+            directionalLight: new SunLight({
+              timestamp: 1577890861000, 
+              color: [255, 255, 255],
+              intensity: 1,
+              _shadow: true
+            })
+          })
         ]}
       >
         <StaticMap
-            // width="100%"
-            // height="100%"
-            // {...INITIAL_VIEW_STATE}
             mapStyle="http://local.cleverbuild.biz:8085/styles/positron/style.json"
-            mapboxApiAccessToken={MAPBOX_TOKEN}
-            ref={ref => {
-              // save a reference to the mapboxgl.Map instance
-              this._map = ref && ref.getMap();
-            }}
-            onLoad={this._onMapLoad}
-            // gl={gl}
           />
       </DeckGL>
       );
