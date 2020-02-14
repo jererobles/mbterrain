@@ -9,13 +9,15 @@ const defaultProps = {
   // Image to use as texture
   surfaceImage: {type: 'object', value: null, async: true},
   // Martini error tolerance in meters, smaller number -> more detailed mesh
-  meshMaxError: {type: 'number', value: 4},
+  meshMaxError: {type: 'number', value: 1},
   // Bounding box of the terrain image, [minX, minY, maxX, maxY] in world coordinates
   bounds: {type: 'object', value: [0, 0, 1, 1]},
   // Color to use if surfaceImage is unavailable
   color: {type: 'color', value: [255, 255, 255, 255]},
   // Function to decode height data, from (r, g, b) to height in meters
-  getElevation: {type: 'accessor', value: (r, g, b) => r}
+  getElevation: {type: 'accessor', value: (r, g, b) => r},
+  // Same as SimpleMeshLayer wireframe
+  wireframe: false
 };
 
 function getTerrain(imageData, tileSize, getElevation) {
@@ -100,18 +102,33 @@ function getMartiniTileMesh(terrainImage, getElevation, meshMaxError, bounds) {
 
 export default class TerrainLayer extends CompositeLayer {
   renderLayers() {
-    const {bounds, color, getElevation, meshMaxError, terrainImage, surfaceImage} = this.props;
+    const {
+      bounds,
+      color,
+      getElevation,
+      meshMaxError,
+      terrainImage,
+      surfaceImage,
+      wireframe
+    } = this.props;
 
     return new SimpleMeshLayer(
       this.getSubLayerProps({
         id: 'terrain'
       }),
       {
+        material: {
+          ambient: .5,
+          diffuse: 0.6,
+          shininess: 32,
+          specularColor: [30, 30, 30]
+        },
         data: [1],
         mesh: getMartiniTileMesh(terrainImage, getElevation, meshMaxError, bounds),
         texture: surfaceImage,
         getPosition: d => [0, 0, 0],
-        getColor: d => color
+        getColor: d => color,
+        wireframe
       }
     );
   }
